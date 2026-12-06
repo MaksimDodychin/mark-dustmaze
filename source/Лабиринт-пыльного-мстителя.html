@@ -1247,8 +1247,24 @@ const МЕСТА = [
 let место = МЕСТА[0], режим = 'время';
 
 /* ═══════════ 🏗 СБОРКА УРОВНЯ ═══════════ */
-function очистить(гр) { while (гр.children.length) { const c = гр.children.pop();
-  if (c.geometry && c.geometry.dispose && c.parent !== пылесосГр) c.geometry.dispose(); гр.remove(c); } }
+// Удалённые модели больше не занимают видеопамять. Общие ресурсы живой сцены сохраняем.
+function disposeTransientObjects(objects){
+  const geometries=new Set(),materials=new Set(),textures=new Set();
+  const visit=(root,add)=>root.traverse(o=>{
+    if(add&&o.isInstancedMesh&&o.dispose)o.dispose();
+    if(o.geometry) geometries[add?'add':'delete'](o.geometry);
+    for(const m of (Array.isArray(o.material)?o.material:[o.material])) if(m){
+      materials[add?'add':'delete'](m);
+      for(const value of Object.values(m)) if(value&&value.isTexture) textures[add?'add':'delete'](value);
+    }
+  });
+  for(const root of objects) if(root){visit(root,true);root.removeFromParent();}
+  visit(scene,false);
+  for(const t of [scene.background,scene.environment]) if(t&&t.isTexture) textures.delete(t);
+  geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());
+}
+
+function очистить(гр) { disposeTransientObjects([...гр.children]); }
 
 function собратьУровень() {
   очистить(гЛаб); очистить(гМусор); очистить(гКусочки); очистить(гУбежища);
@@ -1600,6 +1616,7 @@ function привязатьРучки(P, стикId, ручкаId, затаId, �
   const пусть = e => { if (стикИд === e.pointerId) { стикИд = null; P.стик = { x:0, y:0 };
     ручкаЭл.style.transform = ''; } };
   addEventListener('pointerup', пусть); addEventListener('pointercancel', пусть);
+  const reset=()=>пусть({pointerId:стикИд});addEventListener('blur',reset);document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
   const з = $(затаId), р = $(рывокId);
   if (з) { з.addEventListener('pointerdown', e => { e.preventDefault(); P.затаился = true; з.classList.add('жмут'); });
     ['pointerup','pointercancel','pointerleave'].forEach(t =>
@@ -2567,6 +2584,15 @@ window.__мкИгра = {
   убрать(g) { world.remove(g); },
 };
 
+
+// Отпускаем управление, если браузер не прислал keyup/pointerup при уходе из игры.
+function resetFocusInput(){
+  for (const k of Object.keys(keys)) keys[k] = false;
+  look=null;for(const P of [П1,П2]) if(P){P.затаился=false;P.стик.x=P.стик.y=0;}
+  document.querySelectorAll('.жмут').forEach(e=>e.classList.remove('жмут'));
+}
+addEventListener('blur',resetFocusInput);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetFocusInput();});
 window.__dbg = {
   get state() { return состояние; },
   get мульт() { return { t:+МУЛ.t.toFixed(2), кадр:МУЛ.кадр, живых:МУЛ.пылинки.filter(в => в.жив).length, плакатов:МУЛ.плакаты.filter(м => м.visible).length }; },
